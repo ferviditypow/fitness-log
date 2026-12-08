@@ -348,7 +348,7 @@ function exCard(rec, e, i) {
       <div class="row hd"><span>組</span><span>上次</span><span>${e.type === "time" ? "" : "公斤"}</span><span>${unit}</span><span>✓</span></div>
       ${e.sets.map((s, j) => {
         const ls = last?.ex.sets[j];
-        const prev = ls && num(ls.reps) ? (e.type === "time" ? `${ls.reps}秒` : `${fmtKg(+ls.kg || 0)}×${ls.reps}`) : "—";
+        const prev = ls && num(ls.reps) ? (e.type === "time" ? `${ls.reps}秒` : `${fmtKg(+ls.kg || 0)}kg×${ls.reps}下`) : "—";
         return `<div class="row ${s.done ? "done" : ""}" data-j="${j}">
           <span class="sn">${j + 1}</span>
           <span class="prev" data-fill="${j}" title="${last ? "上次 " + last.date : ""}">${prev}</span>
@@ -445,7 +445,7 @@ function viewCoach(date) {
         const v = e.type === "time" ? 0 : sets.reduce((a, s) => a + (+s.kg || 0) * s.reps, 0);
         return `<div class="cx">
           <div class="cx-h"><b>${esc(e.name)}${/啞鈴/.test(e.name) ? `<small>（單手）</small>` : ""}</b>${v ? `<small>${fmtKg(v)}kg</small>` : ""}</div>
-          <div class="chips">${sets.length ? sets.map((s) => `<span class="chip">${e.type === "time" ? s.reps + "秒" : `${fmtKg(+s.kg || 0)}<i>×</i>${s.reps}`}</span>`).join("") : `<span class="muted sm">未做</span>`}</div>
+          <div class="chips">${sets.length ? sets.map((s) => `<span class="chip">${e.type === "time" ? s.reps + "秒" : `${fmtKg(+s.kg || 0)}<i>kg ×</i>${s.reps}<i>下</i>`}</span>`).join("") : `<span class="muted sm">未做</span>`}</div>
         </div>`;
       }).join("")}
     </div>`;
