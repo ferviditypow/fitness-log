@@ -340,6 +340,7 @@ function exCard(rec, e, i) {
       <div><h4>${esc(e.name)}</h4>${item.note ? `<small>${esc(item.note)}</small>` : ""}</div>
       <div class="ex-r">
         ${e.type === "bw" ? `<span class="pill">自重 ${PEOPLE[rec.person].bw}kg</span>` : ""}
+        ${/啞鈴/.test(e.name) ? `<span class="pill">單手</span>` : ""}
         <span class="target">${target}</span>
       </div>
     </header>
@@ -443,7 +444,7 @@ function viewCoach(date) {
         const sets = e.sets.filter((s) => num(s.reps) != null);
         const v = e.type === "time" ? 0 : sets.reduce((a, s) => a + (+s.kg || 0) * s.reps, 0);
         return `<div class="cx">
-          <div class="cx-h"><b>${esc(e.name)}</b>${v ? `<small>${fmtKg(v)}kg</small>` : ""}</div>
+          <div class="cx-h"><b>${esc(e.name)}${/啞鈴/.test(e.name) ? `<small>（單手）</small>` : ""}</b>${v ? `<small>${fmtKg(v)}kg</small>` : ""}</div>
           <div class="chips">${sets.length ? sets.map((s) => `<span class="chip">${e.type === "time" ? s.reps + "秒" : `${fmtKg(+s.kg || 0)}<i>×</i>${s.reps}`}</span>`).join("") : `<span class="muted sm">未做</span>`}</div>
         </div>`;
       }).join("")}
