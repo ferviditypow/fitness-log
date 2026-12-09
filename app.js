@@ -57,7 +57,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const pad = (n) => String(n).padStart(2, "0");
 const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const parse = (s) => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
-const today = () => ymd(new Date());
+const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Taipei" }).format(new Date()); // 台北時間
 const WD = ["日", "一", "二", "三", "四", "五", "六"];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmtDate = (s) => { const d = parse(s); return `${d.getMonth() + 1}/${d.getDate()}（${WD[d.getDay()]}）`; };
@@ -429,7 +429,7 @@ function shift(date, n) { const d = parse(date); d.setDate(d.getDate() + n); ret
 function viewCoach(date) {
   setTab("coach");
   const dates = [...new Set(Object.values(state.records).filter(hasData).map((r) => r.date))].sort();
-  date = date || (dates.includes(today()) ? today() : dates[dates.length - 1]) || today();
+  date = date || today();
   const idx = dates.indexOf(date);
   const prevD = dates.filter((d) => d < date).pop(), nextD = dates.find((d) => d > date);
   const wk = weekOf(date);
@@ -459,6 +459,7 @@ function viewCoach(date) {
       ${nextD ? `<a class="ghost sq" href="#/coach/${nextD}" title="下一個有紀錄的日子">›</a>` : `<span class="ghost sq off">›</span>`}
     </div>
     <div class="meta">
+      ${date !== today() ? `<a class="pill hot" href="#/coach/${today()}">回到今天</a>` : `<span class="pill">今天</span>`}
       <span class="pill">教練檢視</span>
       ${wk >= 1 ? `<span class="pill">第 ${wk} 週</span>` : ""}
       ${WEEK_NOTES[wk] ? `<span class="pill hot">${WEEK_NOTES[wk]}</span>` : ""}
