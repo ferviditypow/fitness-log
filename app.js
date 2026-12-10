@@ -431,7 +431,7 @@ function viewCoach(date) {
   const dates = [...new Set(Object.values(state.records).filter(hasData).map((r) => r.date))].sort();
   date = date || today();
   const idx = dates.indexOf(date);
-  const prevD = dates.filter((d) => d < date).pop(), nextD = dates.find((d) => d > date);
+  const prevD = shift(date, -1), nextD = shift(date, 1);
   const wk = weekOf(date);
 
   const col = (pk) => {
@@ -454,9 +454,9 @@ function viewCoach(date) {
   $("#app").innerHTML = `
   <section class="log-head">
     <div class="date-nav">
-      ${prevD ? `<a class="ghost sq" href="#/coach/${prevD}" title="上一個有紀錄的日子">‹</a>` : `<span class="ghost sq off">‹</span>`}
+      ${prevD ? `<a class="ghost sq" href="#/coach/${prevD}" title="前一天">‹</a>` : `<span class="ghost sq off">‹</span>`}
       <label class="date-pick"><b>${fmtDate(date)}</b><input type="date" value="${date}" id="dp"></label>
-      ${nextD ? `<a class="ghost sq" href="#/coach/${nextD}" title="下一個有紀錄的日子">›</a>` : `<span class="ghost sq off">›</span>`}
+      ${nextD ? `<a class="ghost sq" href="#/coach/${nextD}" title="後一天">›</a>` : `<span class="ghost sq off">›</span>`}
     </div>
     <div class="meta">
       ${date !== today() ? `<a class="pill hot" href="#/coach/${today()}">回到今天</a>` : `<span class="pill">今天</span>`}
