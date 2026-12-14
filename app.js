@@ -390,6 +390,10 @@ function bindLog(rec) {
       s.done = !s.done;
       // 打勾時若沒填，自動帶入目標/上一組
       if (s.done) {
+        // 沒填的欄位帶入畫面上的灰字（上次重量／目標次數）
+        row.querySelectorAll("input").forEach((inp) => {
+          if (num(s[inp.dataset.k]) == null && num(inp.placeholder) != null) s[inp.dataset.k] = num(inp.placeholder);
+        });
         const item = findItem(rec.day, e.name) || {};
         const prevSet = e.sets[j - 1];
         if (num(s.reps) == null) s.reps = num(prevSet?.reps) ?? item.reps ?? "";
@@ -493,6 +497,35 @@ function route() {
 window.addEventListener("hashchange", route);
 document.addEventListener("visibilitychange", async () => {
   if (document.visibilityState === "visible" && CLOUD && !pending.size && !document.activeElement?.matches("input")) { await loadAll(); route(); }
+});
+
+// ===== 下拉重新整理 =====
+async function flushPending() {
+  for (const id of [...pending]) { clearTimeout(timers[id]); await persist(state.records[id]); }
+}
+const ptr = document.createElement("div");
+ptr.className = "ptr";
+document.body.prepend(ptr);
+let ptrY = null, ptrD = 0, ptrBusy = false;
+window.addEventListener("touchstart", (e) => {
+  ptrY = window.scrollY <= 0 && !ptrBusy ? e.touches[0].clientY : null; ptrD = 0;
+}, { passive: true });
+window.addEventListener("touchmove", (e) => {
+  if (ptrY == null) return;
+  if (window.scrollY > 0) { ptrY = null; ptr.style.height = "0px"; return; }
+  ptrD = Math.max(0, e.touches[0].clientY - ptrY);
+  ptr.style.height = Math.min(ptrD * 0.5, 64) + "px";
+  ptr.textContent = ptrD > 110 ? "↑ 放開重新整理" : "↓ 下拉重新整理";
+}, { passive: true });
+window.addEventListener("touchend", async () => {
+  if (ptrY == null) return;
+  const go = ptrD > 110; ptrY = null;
+  if (!go) { ptr.style.height = "0px"; return; }
+  ptrBusy = true; ptr.textContent = "同步中…"; ptr.style.height = "44px";
+  document.activeElement?.blur?.();
+  await flushPending();
+  await loadAll(); route();
+  ptr.style.height = "0px"; ptrBusy = false;
 });
 
 renderPeople();
