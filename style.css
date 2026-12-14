@@ -248,4 +248,19 @@ main { max-width: 1100px; margin: 0 auto; padding: 10px 18px 30px; }
 }
 .lg.wk { background: var(--hot); opacity: .45; height: 4px; width: 14px; }
 body { overscroll-behavior-y: contain; }
-.ptr { height: 0; overflow: hidden; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; color: var(--ink2); transition: height .2s; }
+.ptr { height: 0; overflow: hidden; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; color: var(--ink2); transition: height .25s cubic-bezier(.2,.9,.3,1.2); }
+.ptr.pull { transition: none; }
+.ptr-in { display: flex; align-items: center; gap: 8px; }
+.ptr-ic { width: 26px; height: 26px; fill: none; stroke-width: 3; stroke-linecap: round; transition: transform .1s; }
+.ptr-bg { stroke: var(--line); }
+.ptr-arc { stroke: var(--c-zp); stroke-dasharray: 56.55; stroke-dashoffset: 56.55; transform: rotate(-90deg); transform-origin: center; transition: stroke .2s; }
+.ptr.ready .ptr-arc { stroke: var(--hot); }
+.ptr.ready .ptr-ic { animation: ptr-pop .25s; }
+.ptr-ok { stroke: #fff; stroke-dasharray: 16; stroke-dashoffset: 16; }
+.ptr.spin .ptr-ic { animation: ptr-spin .8s linear infinite; }
+.ptr.spin .ptr-arc { stroke-dashoffset: 40; transition: none; }
+.ptr.done .ptr-arc { stroke: var(--d3); stroke-dashoffset: 0; fill: var(--d3); }
+.ptr.done .ptr-ok { stroke-dashoffset: 0; transition: stroke-dashoffset .3s .1s; }
+.ptr.done .ptr-ic { animation: ptr-pop .3s; }
+@keyframes ptr-spin { to { transform: rotate(360deg); } }
+@keyframes ptr-pop { 50% { transform: scale(1.25); } }
