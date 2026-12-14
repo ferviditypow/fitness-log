@@ -4,7 +4,7 @@ const PEOPLE = {
   yingqiao: { name: "映橋", bw: 79, color: "var(--c-yq)" },
 };
 const PROGRAM_START = "2026-12-08"; // 第一週起始（RPE7）
-const WEEK_NOTES = { 1: "RPE 7" };
+const WEEK_NOTES = {};
 
 // type: "w" 重量, "bw" 自身體重, "time" 秒數
 const PROGRAM = {
@@ -224,7 +224,6 @@ function viewCalendar() {
       <span class="dn">${d}</span>
       ${hasData(rec) ? `<span class="tag">D${rec.day}</span><span class="vol">${v >= 1000 ? (v / 1000).toFixed(1) + "t" : Math.round(v) + (v ? "kg" : "")}</span>` : ""}
       ${hasData(other) ? `<span class="other" title="另一位有練"></span>` : ""}
-      ${wk === 1 && !hasData(rec) && date >= PROGRAM_START ? `<span class="wk1"></span>` : ""}
     </a>`;
   }
 
@@ -252,7 +251,7 @@ function viewCalendar() {
   <div class="legend">
     <span><i class="lg d1"></i>第一天</span><span><i class="lg d2"></i>第二天</span>
     <span><i class="lg d3"></i>第三天</span><span><i class="lg d4"></i>第四天</span>
-    <span><i class="lg oth"></i>另一位有練</span><span><i class="lg wk"></i>第一週 RPE7</span>
+    <span><i class="lg oth"></i>另一位有練</span>
   </div>
   ${recentList()}`;
   $("#app").querySelectorAll("[data-mv]").forEach((b) => b.onclick = () => {
@@ -270,7 +269,7 @@ function recentList() {
   return `<h3 class="sec">最近訓練</h3><div class="recent">` + list.map((r) => `
     <a class="rc d${r.day}" href="#/log/${r.date}">
       <span class="rc-tag">D${r.day}</span>
-      <span class="rc-main"><b>${fmtDate(r.date)}</b><small>第${weekOf(r.date)}週${WEEK_NOTES[weekOf(r.date)] ? "・" + WEEK_NOTES[weekOf(r.date)] : ""}・${PROGRAM[r.day]?.title || ""}</small></span>
+      <span class="rc-main"><b>${fmtDate(r.date)}</b><small>${PROGRAM[r.day]?.title || ""}</small></span>
       <span class="rc-vol">${fmtKg(volume(r))}<small>kg</small></span>
     </a>`).join("") + `</div>`;
 }
@@ -291,7 +290,6 @@ function viewLog(date) {
     </div>
     <div class="meta">
       <span class="who" style="--pc:${PEOPLE[person].color}">${PEOPLE[person].name}</span>
-      ${wk >= 1 ? `<span class="pill">第 ${wk} 週</span>` : ""}
       ${WEEK_NOTES[wk] ? `<span class="pill hot">${WEEK_NOTES[wk]}</span>` : ""}
     </div>
   </section>`;
@@ -465,7 +463,6 @@ function viewCoach(date) {
     <div class="meta">
       ${date !== today() ? `<a class="pill hot" href="#/coach/${today()}">回到今天</a>` : `<span class="pill">今天</span>`}
       <span class="pill">教練檢視</span>
-      ${wk >= 1 ? `<span class="pill">第 ${wk} 週</span>` : ""}
       ${WEEK_NOTES[wk] ? `<span class="pill hot">${WEEK_NOTES[wk]}</span>` : ""}
     </div>
   </section>
@@ -482,7 +479,7 @@ function viewPlan() {
     <div class="pc d${d}"><div class="pc-h"><span>DAY ${d}</span><b>${p.title}</b></div>
     <ol>${p.items.map((i) => `<li><span>${i.name}${i.note ? `<small>（${i.note}）</small>` : ""}</span><em>${i.type === "time" ? "1min" : i.reps + "下"} × ${i.sets}組</em></li>`).join("")}</ol></div>`).join("")}
   </div>
-  <p class="muted center sm">第一週（12/8 起）重量以 RPE 7 為準・引體向上預設自身體重</p>`;
+  <p class="muted center sm">引體向上預設自身體重</p>`;
 }
 
 // ===== 路由 =====
