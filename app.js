@@ -505,27 +505,39 @@ async function flushPending() {
 }
 const ptr = document.createElement("div");
 ptr.className = "ptr";
+ptr.innerHTML = `<div class="ptr-in"><svg class="ptr-ic" viewBox="0 0 24 24"><circle class="ptr-bg" cx="12" cy="12" r="9"/><circle class="ptr-arc" cx="12" cy="12" r="9"/><path class="ptr-ok" d="M7.5 12.5l3 3 6-6.5"/></svg><span class="ptr-tx"></span></div>`;
 document.body.prepend(ptr);
+const ptrArc = ptr.querySelector(".ptr-arc"), ptrIc = ptr.querySelector(".ptr-ic"), ptrTx = ptr.querySelector(".ptr-tx");
+const ARC = 56.55, PULL = 110;
 let ptrY = null, ptrD = 0, ptrBusy = false;
+const ptrSet = (h, cls, text) => { ptr.style.height = h + "px"; ptr.className = "ptr " + cls; ptrTx.textContent = text; };
 window.addEventListener("touchstart", (e) => {
   ptrY = window.scrollY <= 0 && !ptrBusy ? e.touches[0].clientY : null; ptrD = 0;
 }, { passive: true });
 window.addEventListener("touchmove", (e) => {
   if (ptrY == null) return;
-  if (window.scrollY > 0) { ptrY = null; ptr.style.height = "0px"; return; }
+  if (window.scrollY > 0) { ptrY = null; ptrSet(0, "", ""); return; }
   ptrD = Math.max(0, e.touches[0].clientY - ptrY);
-  ptr.style.height = Math.min(ptrD * 0.5, 64) + "px";
-  ptr.textContent = ptrD > 110 ? "↑ 放開重新整理" : "↓ 下拉重新整理";
+  const p = Math.min(ptrD / PULL, 1);
+  ptrArc.style.strokeDashoffset = ARC * (1 - p);
+  ptrIc.style.transform = `rotate(${ptrD * 2}deg) scale(${0.6 + p * 0.4})`;
+  ptrSet(Math.min(ptrD * 0.5, 64), "pull" + (p >= 1 ? " ready" : ""), p >= 1 ? "放開重新整理" : "下拉重新整理");
 }, { passive: true });
 window.addEventListener("touchend", async () => {
   if (ptrY == null) return;
-  const go = ptrD > 110; ptrY = null;
-  if (!go) { ptr.style.height = "0px"; return; }
-  ptrBusy = true; ptr.textContent = "同步中…"; ptr.style.height = "44px";
+  const go = ptrD >= PULL; ptrY = null;
+  if (!go) { ptrSet(0, "", ""); return; }
+  ptrBusy = true;
+  ptrIc.style.transform = ""; ptrArc.style.strokeDashoffset = "";
+  ptrSet(52, "spin", "同步中…");
   document.activeElement?.blur?.();
   await flushPending();
-  await loadAll(); route();
-  ptr.style.height = "0px"; ptrBusy = false;
+  await Promise.all([loadAll(), new Promise((r) => setTimeout(r, 600))]);
+  route();
+  ptrSet(52, "done", "已更新");
+  await new Promise((r) => setTimeout(r, 700));
+  ptrSet(0, "done", "已更新");
+  setTimeout(() => { ptrBusy = false; }, 250);
 });
 
 renderPeople();
