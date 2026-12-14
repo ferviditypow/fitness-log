@@ -4,7 +4,7 @@ const PEOPLE = {
   yingqiao: { name: "映橋", bw: 79, color: "var(--c-yq)" },
 };
 const PROGRAM_START = "2026-12-08"; // 第一週起始（RPE7）
-const WEEK_NOTES = {};
+const WEEK_NOTES = { 1: "RPE 7" };
 
 // type: "w" 重量, "bw" 自身體重, "time" 秒數
 const PROGRAM = {
