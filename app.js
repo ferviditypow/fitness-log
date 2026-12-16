@@ -64,6 +64,12 @@ const fmtDate = (s) => { const d = parse(s); return `${d.getMonth() + 1}/${d.get
 const weekOf = (s) => Math.floor((parse(s) - parse(PROGRAM_START)) / 864e5 / 7) + 1;
 const num = (v) => (v === "" || v == null || isNaN(+v) ? null : +v);
 const fmtKg = (n) => (Math.round(n * 10) / 10).toLocaleString("en-US");
+const fmtTime = (sec) => { sec = +sec || 0; const m = Math.floor(sec / 60), r = sec % 60; return m ? `${m}分${String(r).padStart(2, "0")}秒` : `${r}秒`; };
+const rowSecs = (row, usePh) => {
+  const g = (k) => { const el = row.querySelector(`[data-k="${k}"]`); return num(el.value) ?? (usePh ? num(el.placeholder) : null); };
+  const m = g("min"), sc = g("sec");
+  return m == null && sc == null ? "" : (m || 0) * 60 + (sc || 0);
+};
 const findItem = (day, name) => PROGRAM[day]?.items.find((i) => i.name === name);
 
 function volume(rec) {
@@ -336,7 +342,7 @@ function exCard(rec, e, i) {
   const item = findItem(rec.day, e.name) || {};
   const last = lastFor(rec.person, e.name, rec.date);
   const unit = e.type === "time" ? "秒" : "次";
-  const target = item.sets ? `${item.reps}${e.type === "time" ? "秒" : "下"} × ${item.sets}組` : "";
+  const target = item.sets ? `${e.type === "time" ? fmtTime(item.reps) : item.reps + "下"} × ${item.sets}組` : "";
   return `
   <article class="ex" data-i="${i}">
     <header>
@@ -349,15 +355,19 @@ function exCard(rec, e, i) {
       </div>
     </header>
     <div class="sets">
-      <div class="row hd"><span>組</span><span>上次</span><span>${e.type === "time" ? "" : "公斤"}</span><span>${unit}</span><span>✓</span></div>
+      <div class="row hd"><span>組</span><span>上次</span><span>${e.type === "time" ? "分" : "公斤"}</span><span>${e.type === "time" ? "秒" : unit}</span><span>✓</span></div>
       ${e.sets.map((s, j) => {
         const ls = last?.ex.sets[j];
-        const prev = ls && num(ls.reps) ? (e.type === "time" ? `${ls.reps}秒` : `${fmtKg(+ls.kg || 0)}kg×${ls.reps}下`) : "—";
+        const prev = ls && num(ls.reps) ? (e.type === "time" ? fmtTime(ls.reps) : `${fmtKg(+ls.kg || 0)}kg×${ls.reps}下`) : "—";
         return `<div class="row ${s.done ? "done" : ""}" data-j="${j}">
           <span class="sn">${j + 1}</span>
           <span class="prev" data-fill="${j}" title="${last ? "上次 " + last.date : ""}">${prev}</span>
-          ${e.type === "time" ? `<span></span>` : `<input inputmode="decimal" data-k="kg" value="${s.kg ?? ""}" placeholder="${ls && num(ls.kg) != null ? ls.kg : "kg"}">`}
-          <input inputmode="numeric" data-k="reps" value="${s.reps ?? ""}" placeholder="${item.reps || ""}">
+          ${e.type === "time" ? (() => {
+            const t = num(s.reps), ph = num(ls?.reps) ?? item.reps ?? 60;
+            return `<input inputmode="numeric" data-k="min" value="${t == null ? "" : Math.floor(t / 60)}" placeholder="${Math.floor(ph / 60)}">
+          <input inputmode="numeric" data-k="sec" value="${t == null ? "" : t % 60}" placeholder="${ph % 60}">`;
+          })() : `<input inputmode="decimal" data-k="kg" value="${s.kg ?? ""}" placeholder="${ls && num(ls.kg) != null ? ls.kg : "kg"}">
+          <input inputmode="numeric" data-k="reps" value="${s.reps ?? ""}" placeholder="${item.reps || ""}">`}
           <button class="chk" data-k="done" aria-label="完成">✓</button>
         </div>`;
       }).join("")}
@@ -376,14 +386,16 @@ function bindLog(rec) {
   box.addEventListener("input", (ev) => {
     const inp = ev.target; if (inp.tagName !== "INPUT") return;
     const i = +inp.closest(".ex").dataset.i, j = +inp.closest(".row").dataset.j;
-    rec.exercises[i].sets[j][inp.dataset.k] = inp.value === "" ? "" : inp.value;
+    if (/min|sec/.test(inp.dataset.k)) rec.exercises[i].sets[j].reps = rowSecs(inp.closest(".row"), false);
+    else rec.exercises[i].sets[j][inp.dataset.k] = inp.value === "" ? "" : inp.value;
     update();
   });
   box.addEventListener("change", (ev) => {
     const inp = ev.target; if (inp.tagName !== "INPUT") return;
     const v = num(inp.value);
     const i = +inp.closest(".ex").dataset.i, j = +inp.closest(".row").dataset.j;
-    rec.exercises[i].sets[j][inp.dataset.k] = v == null ? "" : v;
+    if (/min|sec/.test(inp.dataset.k)) rec.exercises[i].sets[j].reps = rowSecs(inp.closest(".row"), false);
+    else rec.exercises[i].sets[j][inp.dataset.k] = v == null ? "" : v;
     update();
   });
   box.addEventListener("click", (ev) => {
@@ -395,7 +407,8 @@ function bindLog(rec) {
       // 打勾時若沒填，自動帶入目標/上一組
       if (s.done) {
         // 沒填的欄位帶入畫面上的灰字（上次重量／目標次數）
-        row.querySelectorAll("input").forEach((inp) => {
+        if (e.type === "time" && num(s.reps) == null) s.reps = rowSecs(row, true);
+        if (e.type !== "time") row.querySelectorAll("input").forEach((inp) => {
           if (num(s[inp.dataset.k]) == null && num(inp.placeholder) != null) s[inp.dataset.k] = num(inp.placeholder);
         });
         const item = findItem(rec.day, e.name) || {};
@@ -471,7 +484,7 @@ function viewCoach(date) {
         const v = e.type === "time" ? 0 : sets.reduce((a, s) => a + (+s.kg || 0) * s.reps, 0);
         return `<div class="cx">
           <div class="cx-h"><b>${esc(e.name)}${/啞鈴/.test(e.name) ? `<small>（單手）</small>` : ""}</b>${v ? `<small>${fmtKg(v)}kg</small>` : ""}</div>
-          <div class="chips">${sets.length ? sets.map((s) => `<span class="chip">${e.type === "time" ? s.reps + "秒" : `${fmtKg(+s.kg || 0)}<i>kg ×</i>${s.reps}<i>下</i>`}</span>`).join("") : `<span class="muted sm">未做</span>`}</div>
+          <div class="chips">${sets.length ? sets.map((s) => `<span class="chip">${e.type === "time" ? fmtTime(s.reps) : `${fmtKg(+s.kg || 0)}<i>kg ×</i>${s.reps}<i>下</i>`}</span>`).join("") : `<span class="muted sm">未做</span>`}</div>
         </div>`;
       }).join("")}
     </div>`;
