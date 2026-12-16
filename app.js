@@ -70,7 +70,17 @@ const rowSecs = (row, usePh) => {
   const m = g("min"), sc = g("sec");
   return m == null && sc == null ? "" : (m || 0) * 60 + (sc || 0);
 };
-const findItem = (day, name) => PROGRAM[day]?.items.find((i) => i.name === name);
+const findItem = (day, name) => PROGRAM[day]?.items.find((i) => i.name === name)
+  || Object.values(PROGRAM).flatMap((p) => p.items).find((i) => i.name === name); // 自己新增的課表動作也套用預設
+const TIME_RE = /棒式|平板支撐/;
+// 名稱是棒式的動作一律用分秒記錄；舊資料若是空的公斤格式就換成預設 4 組
+function normEx(e) {
+  if (!TIME_RE.test(e.name) || e.type === "time") return false;
+  const empty = e.sets.every((s) => num(s.reps) == null && !s.done);
+  e.type = "time";
+  e.sets = empty ? Array.from({ length: 4 }, () => ({ kg: "", reps: "", done: false })) : e.sets.map((s) => ({ ...s, kg: "" }));
+  return true;
+}
 
 function volume(rec) {
   if (!rec) return 0;
@@ -319,6 +329,7 @@ function viewLog(date) {
     return;
   }
 
+  const fixed = rec.exercises.map(normEx).some(Boolean);
   $("#app").innerHTML = head + `
   <div class="day-bar d${rec.day}">
     <span><b>DAY ${rec.day}</b>${PROGRAM[rec.day]?.title || ""}</span>
@@ -326,9 +337,11 @@ function viewLog(date) {
   </div>
   <div id="exs">${rec.exercises.map((e, i) => exCard(rec, e, i)).join("")}</div>
   <div class="add-ex">
-    <input id="newEx" list="exList" placeholder="輸入或選擇動作名稱">
-    <datalist id="exList">${allExNames().map((n) => `<option value="${esc(n)}">`).join("")}</datalist>
-    <button class="btn" id="addEx">＋ 新增動作</button>
+    <select id="pickEx" aria-label="新增動作">${exOptions()}</select>
+    <div class="add-custom" hidden>
+      <input id="newEx" placeholder="輸入動作名稱">
+      <button class="btn" id="addEx">新增</button>
+    </div>
   </div>
   <div class="log-foot">
     <a class="btn" href="#/">完成，回月曆</a>
@@ -336,6 +349,7 @@ function viewLog(date) {
   </div>`;
   bindDate();
   bindLog(rec);
+  if (fixed) queueSave(rec);
 }
 
 function exCard(rec, e, i) {
@@ -436,11 +450,20 @@ function bindLog(rec) {
     }
   });
   $("#addEx").onclick = () => {
-    const name = $("#newEx").value.trim(); if (!name) return;
-    const bw = /引體|雙槓|伏地挺身/.test(name);
-    rec.exercises.push({ name, type: bw ? "bw" : "w",
-      sets: Array.from({ length: 3 }, () => ({ kg: bw ? PEOPLE[rec.person].bw : "", reps: "", done: false })) });
-    $("#newEx").value = ""; renderExs(rec); update();
+    addEx($("#newEx").value.trim());
+  };
+  $("#pickEx").onchange = () => {
+    const v = $("#pickEx").value; $("#pickEx").value = "";
+    if (v === "__custom") { $(".add-custom").hidden = false; $("#newEx").focus(); return; }
+    addEx(v);
+  };
+  const addEx = (name) => {
+    if (!name) return;
+    const item = findItem(rec.day, name), time = TIME_RE.test(name);
+    const bw = !time && (item?.type === "bw" || /引體|雙槓|伏地挺身/.test(name));
+    rec.exercises.push({ name, type: time ? "time" : bw ? "bw" : "w",
+      sets: Array.from({ length: item?.sets || (time ? 4 : 3) }, () => ({ kg: bw ? PEOPLE[rec.person].bw : "", reps: "", done: false })) });
+    $("#newEx").value = ""; $(".add-custom").hidden = true; renderExs(rec); update();
     $(`#exs .ex[data-i="${rec.exercises.length - 1}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" });
   };
   $("#del").onclick = async () => {
@@ -448,7 +471,17 @@ function bindLog(rec) {
     await removeRec(rec.id); viewLog(rec.date);
   };
 }
-function renderExs(rec) { $("#exs").innerHTML = rec.exercises.map((e, i) => exCard(rec, e, i)).join(""); }
+function renderExs(rec) { if (rec.exercises.map(normEx).some(Boolean)) queueSave(rec); $("#exs").innerHTML = rec.exercises.map((e, i) => exCard(rec, e, i)).join(""); }
+function exOptions() {
+  const prog = new Set(), groups = Object.entries(PROGRAM).map(([d, p]) => {
+    p.items.forEach((i) => prog.add(i.name));
+    return `<optgroup label="第${d}天">${p.items.map((i) => `<option value="${esc(i.name)}">${esc(i.name)}</option>`).join("")}</optgroup>`;
+  });
+  const extra = allExNames().filter((n) => !prog.has(n));
+  return `<option value="" selected>＋ 新增動作（點這裡選）</option>${groups.join("")}`
+    + (extra.length ? `<optgroup label="之前加過的">${extra.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join("")}</optgroup>` : "")
+    + `<option value="__custom">其他（自己輸入）…</option>`;
+}
 function allExNames() {
   const set = new Set(Object.values(PROGRAM).flatMap((p) => p.items.map((i) => i.name)));
   for (const r of Object.values(state.records)) for (const e of r.exercises || []) set.add(e.name);
