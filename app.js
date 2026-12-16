@@ -319,6 +319,11 @@ function viewLog(date) {
     <span class="tv">總容量 <b id="tv">${fmtKg(volume(rec))}</b> kg</span>
   </div>
   <div id="exs">${rec.exercises.map((e, i) => exCard(rec, e, i)).join("")}</div>
+  <div class="add-ex">
+    <input id="newEx" list="exList" placeholder="輸入或選擇動作名稱">
+    <datalist id="exList">${allExNames().map((n) => `<option value="${esc(n)}">`).join("")}</datalist>
+    <button class="btn" id="addEx">＋ 新增動作</button>
+  </div>
   <div class="log-foot">
     <a class="btn" href="#/">完成，回月曆</a>
     <button class="ghost danger" id="del">刪除這天紀錄</button>
@@ -340,6 +345,7 @@ function exCard(rec, e, i) {
         ${e.type === "bw" ? `<span class="pill">自重 ${PEOPLE[rec.person].bw}kg</span>` : ""}
         ${/啞鈴/.test(e.name) ? `<span class="pill">單手</span>` : ""}
         <span class="target">${target}</span>
+        <button class="ex-del" data-del aria-label="刪除動作">✕</button>
       </div>
     </header>
     <div class="sets">
@@ -411,11 +417,29 @@ function bindLog(rec) {
       rerenderEx(rec, i); update(); return;
     }
     if (ev.target.closest("[data-rm]")) { e.sets.pop(); rerenderEx(rec, i); update(); }
+    if (ev.target.closest("[data-del]")) {
+      if (!confirm(`刪除「${e.name}」這個動作？`)) return;
+      rec.exercises.splice(i, 1); renderExs(rec); update();
+    }
   });
+  $("#addEx").onclick = () => {
+    const name = $("#newEx").value.trim(); if (!name) return;
+    const bw = /引體|雙槓|伏地挺身/.test(name);
+    rec.exercises.push({ name, type: bw ? "bw" : "w",
+      sets: Array.from({ length: 3 }, () => ({ kg: bw ? PEOPLE[rec.person].bw : "", reps: "", done: false })) });
+    $("#newEx").value = ""; renderExs(rec); update();
+    $(`#exs .ex[data-i="${rec.exercises.length - 1}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+  };
   $("#del").onclick = async () => {
     if (!confirm(`確定刪除 ${PEOPLE[rec.person].name} ${fmtDate(rec.date)} 的紀錄？`)) return;
     await removeRec(rec.id); viewLog(rec.date);
   };
+}
+function renderExs(rec) { $("#exs").innerHTML = rec.exercises.map((e, i) => exCard(rec, e, i)).join(""); }
+function allExNames() {
+  const set = new Set(Object.values(PROGRAM).flatMap((p) => p.items.map((i) => i.name)));
+  for (const r of Object.values(state.records)) for (const e of r.exercises || []) set.add(e.name);
+  return [...set];
 }
 function rerenderEx(rec, i) {
   const old = $(`#exs .ex[data-i="${i}"]`);
