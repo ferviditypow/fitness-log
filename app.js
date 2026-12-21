@@ -70,6 +70,11 @@ const rowSecs = (row, usePh) => {
   const m = g("min"), sc = g("sec");
   return m == null && sc == null ? "" : (m || 0) * 60 + (sc || 0);
 };
+// 灰字重量：當天前面組已填的重量優先，沒有才用上次同一組
+const kgPh = (e, j, ls) => {
+  for (let k = j - 1; k >= 0; k--) if (num(e.sets[k].kg) != null) return e.sets[k].kg;
+  return ls && num(ls.kg) != null ? ls.kg : "kg";
+};
 const findItem = (day, name) => PROGRAM[day]?.items.find((i) => i.name === name)
   || Object.values(PROGRAM).flatMap((p) => p.items).find((i) => i.name === name); // 自己新增的課表動作也套用預設
 const TIME_RE = /棒式|平板支撐/;
@@ -380,7 +385,7 @@ function exCard(rec, e, i) {
             const t = num(s.reps), ph = num(ls?.reps) ?? item.reps ?? 60;
             return `<input inputmode="numeric" data-k="min" value="${t == null ? "" : Math.floor(t / 60)}" placeholder="${Math.floor(ph / 60)}">
           <input inputmode="numeric" data-k="sec" value="${t == null ? "" : t % 60}" placeholder="${ph % 60}">`;
-          })() : `<input inputmode="decimal" data-k="kg" value="${s.kg ?? ""}" placeholder="${ls && num(ls.kg) != null ? ls.kg : "kg"}">
+          })() : `<input inputmode="decimal" data-k="kg" value="${s.kg ?? ""}" placeholder="${kgPh(e, j, ls)}">
           <input inputmode="numeric" data-k="reps" value="${s.reps ?? ""}" placeholder="${item.reps || ""}">`}
           <button class="chk" data-k="done" aria-label="完成">✓</button>
         </div>`;
@@ -402,6 +407,7 @@ function bindLog(rec) {
     const i = +inp.closest(".ex").dataset.i, j = +inp.closest(".row").dataset.j;
     if (/min|sec/.test(inp.dataset.k)) rec.exercises[i].sets[j].reps = rowSecs(inp.closest(".row"), false);
     else rec.exercises[i].sets[j][inp.dataset.k] = inp.value === "" ? "" : inp.value;
+    if (inp.dataset.k === "kg") refreshKgPh(rec, i);
     update();
   });
   box.addEventListener("change", (ev) => {
@@ -470,6 +476,13 @@ function bindLog(rec) {
     if (!confirm(`確定刪除 ${PEOPLE[rec.person].name} ${fmtDate(rec.date)} 的紀錄？`)) return;
     await removeRec(rec.id); viewLog(rec.date);
   };
+}
+function refreshKgPh(rec, i) {
+  const e = rec.exercises[i], last = lastFor(rec.person, e.name, rec.date);
+  document.querySelectorAll(`#exs .ex[data-i="${i}"] .row[data-j]`).forEach((row) => {
+    const j = +row.dataset.j, k = row.querySelector('[data-k="kg"]');
+    if (k) k.placeholder = kgPh(e, j, last?.ex.sets[j]);
+  });
 }
 function renderExs(rec) { if (rec.exercises.map(normEx).some(Boolean)) queueSave(rec); $("#exs").innerHTML = rec.exercises.map((e, i) => exCard(rec, e, i)).join(""); }
 function exOptions() {
@@ -552,6 +565,239 @@ function viewPlan() {
   <p class="muted center sm">引體向上預設自身體重</p>`;
 }
 
+// ===== 統計 =====
+const SC = { zhaopeng: "#1272B8", yingqiao: "#E0567E" }; // 圖表用色（已檢查色盲可分辨）
+const METRICS = {
+  w: [["top", "最大重量", "kg"], ["e1rm", "估計 1RM", "kg"], ["vol", "單次容量", "kg"]],
+  bw: [["maxReps", "單組最多", "下"], ["totReps", "總次數", "下"]],
+  time: [["maxReps", "最長一組", "秒"], ["totReps", "總時間", "秒"]],
+};
+const RANGES = [["all", "全部"], ["12w", "近 12 週"], ["4w", "近 4 週"]];
+const st = { range: localStorage.getItem("fitlog.sr") || "all", cmp: localStorage.getItem("fitlog.sc") === "1", metric: {} };
+const rangeFrom = () => (st.range === "4w" ? shift(today(), -27) : st.range === "12w" ? shift(today(), -83) : "");
+const weekStart = (d) => shift(d, -((parse(d).getDay() + 6) % 7));
+const mdOf = (d) => { const x = parse(d); return `${x.getMonth() + 1}/${x.getDate()}`; };
+const fmtSec = (v) => `${Math.floor(v / 60)}:${pad(Math.round(v % 60))}`;
+const fmtM = (v, u) => (u === "秒" ? fmtTime(Math.round(v)) : `${fmtKg(v)}${u}`);
+const fmtAxis = (v, u) => (u === "秒" ? fmtSec(v) : fmtKg(v));
+const statPeople = () => (st.cmp ? ["zhaopeng", "yingqiao"] : [state.person]);
+const exKind = (name, e) => (TIME_RE.test(name) ? "time" : e?.type === "bw" || findItem(0, name)?.type === "bw" ? "bw" : "w");
+
+function sessionsOf(person, name, from = "") {
+  const out = [];
+  for (const r of Object.values(state.records)) {
+    if (r.person !== person || r.date < from) continue;
+    const e = (r.exercises || []).find((x) => x.name === name); if (!e) continue;
+    const sets = e.sets.filter((s) => num(s.reps) > 0); if (!sets.length) continue;
+    const kg = (s) => +s.kg || 0;
+    out.push({ date: r.date, kind: exKind(name, e), sets,
+      top: Math.max(...sets.map(kg)),
+      e1rm: Math.max(...sets.map((s) => kg(s) * (1 + s.reps / 30))),
+      vol: sets.reduce((a, s) => a + kg(s) * s.reps, 0),
+      maxReps: Math.max(...sets.map((s) => +s.reps)),
+      totReps: sets.reduce((a, s) => a + +s.reps, 0) });
+  }
+  out.sort((a, b) => a.date.localeCompare(b.date));
+  // 破紀錄：跟「所有更早的紀錄」比（不受區間篩選影響）
+  const before = from ? sessionsOf(person, name).filter((s) => s.date < from) : [];
+  let best = Math.max(-1, ...before.map((s) => s[METRICS[s.kind][0][0]]));
+  for (const s of out) { const v = s[METRICS[s.kind][0][0]]; s.pr = best >= 0 && v > best; if (v > best) best = v; }
+  return out;
+}
+function exNamesWithData() {
+  const order = [...new Set(Object.values(PROGRAM).flatMap((p) => p.items.map((i) => i.name)))];
+  const has = new Set();
+  for (const r of Object.values(state.records)) if (statPeople().includes(r.person))
+    for (const e of r.exercises || []) if (e.sets.some((s) => num(s.reps) > 0)) has.add(e.name);
+  return [...order.filter((n) => has.has(n)), ...[...has].filter((n) => !order.includes(n))];
+}
+
+function ticks(lo, hi, n = 4) {
+  if (lo === hi) { lo = lo - Math.max(1, Math.abs(lo) * 0.1); hi = hi + Math.max(1, Math.abs(hi) * 0.1); }
+  const raw = (hi - lo) / n, mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((x) => x >= raw);
+  const out = []; for (let v = Math.floor(lo / step) * step; v <= Math.ceil(hi / step) * step + step / 2; v += step) out.push(+v.toFixed(6));
+  return out;
+}
+const CH = {}; let chN = 0;
+// 折線圖（時間軸）。series: [{label, color, pts:[{d, v}]}]
+function lineChart(series, unit) {
+  const all = series.flatMap((s) => s.pts);
+  if (!all.length) return `<p class="muted sm">這段期間沒有資料</p>`;
+  const W = Math.max(300, Math.min(1060, ($("#app").clientWidth || 360))), H = 230, L = 46, R = 54, T = 18, B = 30;
+  const ds = [...new Set(all.map((p) => p.d))].sort();
+  const t0 = +parse(ds[0]), t1 = +parse(ds.at(-1));
+  const X = (d) => (t1 === t0 ? (L + W - R) / 2 : L + ((+parse(d) - t0) / (t1 - t0)) * (W - L - R));
+  const vs = all.map((p) => p.v), ty = ticks(Math.min(...vs), Math.max(...vs));
+  const y0 = ty[0], y1 = ty.at(-1), Y = (v) => T + (1 - (v - y0) / (y1 - y0 || 1)) * (H - T - B);
+  const step = Math.max(1, Math.ceil(ds.length / Math.floor((W - L - R) / 56)));
+  const xl = ds.filter((_, i) => i % step === 0 || i === ds.length - 1).filter((d, i, a) => i === a.length - 1 || X(a.at(-1)) - X(d) > 40 || d === a.at(-1));
+  let g = ty.map((v) => `<line class="gl" x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}"/><text class="yl" x="${L - 8}" y="${Y(v) + 4}">${fmtAxis(v, unit)}</text>`).join("");
+  g += xl.map((d) => `<text class="xl" x="${X(d)}" y="${H - 8}">${mdOf(d)}</text>`).join("");
+  // 末端數值標籤，兩條太近就錯開
+  const ends = series.filter((s) => s.pts.length).map((s) => ({ s, y: Y(s.pts.at(-1).v) }));
+  if (ends.length === 2 && Math.abs(ends[0].y - ends[1].y) < 16) { const [a, b] = ends[0].y <= ends[1].y ? ends : [ends[1], ends[0]]; const m = (a.y + b.y) / 2; a.y = m - 8; b.y = m + 8; }
+  for (const s of series) {
+    if (!s.pts.length) continue;
+    const pth = s.pts.map((p, i) => `${i ? "L" : "M"}${X(p.d).toFixed(1)},${Y(p.v).toFixed(1)}`).join("");
+    g += `<path class="ln" d="${pth}" stroke="${s.color}"/>`;
+    g += s.pts.map((p) => `<circle class="pt${p.pr ? " pr" : ""}" cx="${X(p.d)}" cy="${Y(p.v)}" r="${p.pr ? 5 : 4}" fill="${s.color}"/>`).join("");
+    const e = ends.find((x) => x.s === s);
+    g += `<text class="el" x="${X(s.pts.at(-1).d) + 9}" y="${e.y + 4}">${fmtAxis(s.pts.at(-1).v, unit)}</text>`;
+  }
+  const id = "ch" + ++chN;
+  CH[id] = { W, T, B, H, cols: ds.map((d) => ({ x: X(d), title: fmtDate(d),
+    rows: series.map((s) => { const p = s.pts.find((q) => q.d === d); return p ? { color: s.color, label: s.label, value: fmtM(p.v, unit) + (p.pr ? "　PR" : "") } : null; }).filter(Boolean) })) };
+  return chartBox(id, W, H, g);
+}
+// 每週總容量長條圖
+function barChart(weeks, series) {
+  const vals = series.flatMap((s) => s.vals);
+  if (!weeks.length || !vals.some((v) => v > 0)) return `<p class="muted sm">這段期間沒有資料</p>`;
+  const W = Math.max(300, Math.min(1060, ($("#app").clientWidth || 360))), H = 210, L = 46, R = 10, T = 14, B = 30;
+  const ty = ticks(0, Math.max(...vals)), y1 = ty.at(-1), Y = (v) => T + (1 - v / y1) * (H - T - B);
+  const cw = (W - L - R) / weeks.length, n = series.length, gap = 2;
+  const bw = Math.max(3, Math.min(28, (cw * 0.7 - gap * (n - 1)) / n));
+  let g = ty.map((v) => `<line class="gl" x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}"/><text class="yl" x="${L - 8}" y="${Y(v) + 4}">${v >= 1000 ? fmtKg(v / 1000) + "k" : fmtKg(v)}</text>`).join("");
+  const step = Math.max(1, Math.ceil(weeks.length / Math.floor((W - L - R) / 48)));
+  weeks.forEach((w, i) => {
+    const cx = L + cw * (i + 0.5), x0 = cx - (bw * n + gap * (n - 1)) / 2;
+    series.forEach((s, k) => {
+      const v = s.vals[i]; if (!v) return;
+      const x = x0 + k * (bw + gap), y = Y(v), h = Y(0) - y, r = Math.min(4, bw / 2, h);
+      g += `<path class="bar" data-x="${cx}" fill="${s.color}" d="M${x},${Y(0)}V${y + r}Q${x},${y} ${x + r},${y}H${x + bw - r}Q${x + bw},${y} ${x + bw},${y + r}V${Y(0)}Z"/>`;
+    });
+    if (i % step === 0) g += `<text class="xl" x="${cx}" y="${H - 8}">${mdOf(w)}</text>`;
+  });
+  g += `<line class="base" x1="${L}" x2="${W - R}" y1="${Y(0)}" y2="${Y(0)}"/>`;
+  const id = "ch" + ++chN;
+  CH[id] = { W, T, B, H, band: cw, cols: weeks.map((w, i) => ({ x: L + cw * (i + 0.5), title: `${mdOf(w)}–${mdOf(shift(w, 6))} 那週`,
+    rows: series.map((s) => ({ color: s.color, label: s.label, value: `${fmtKg(s.vals[i])} kg` })) })) };
+  return chartBox(id, W, H, g);
+}
+function chartBox(id, W, H, g) {
+  return `<div class="chart" data-ch="${id}"><svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">${g}<line class="xh" y1="0" y2="0"/></svg><div class="tip" hidden></div></div>`;
+}
+function bindCharts() {
+  document.querySelectorAll(".chart").forEach((el) => {
+    const c = CH[el.dataset.ch], svg = el.querySelector("svg"), xh = el.querySelector(".xh"), tip = el.querySelector(".tip");
+    const show = (ev) => {
+      const r = svg.getBoundingClientRect(), x = ((ev.clientX - r.left) / r.width) * c.W;
+      let best = c.cols[0]; for (const col of c.cols) if (Math.abs(col.x - x) < Math.abs(best.x - x)) best = col;
+      xh.setAttribute("x1", best.x); xh.setAttribute("x2", best.x); xh.setAttribute("y1", c.T); xh.setAttribute("y2", c.H - c.B);
+      if (!c.band) xh.classList.add("on");
+      el.querySelectorAll(".bar").forEach((b) => b.classList.toggle("hi", Math.abs(+b.dataset.x - best.x) < 1));
+      tip.replaceChildren();
+      const h = document.createElement("b"); h.textContent = best.title; tip.append(h);
+      for (const row of best.rows) {
+        const d = document.createElement("div"), k = document.createElement("i"), v = document.createElement("strong"), l = document.createElement("span");
+        k.style.background = row.color; v.textContent = row.value; l.textContent = row.label; d.append(k, v, l); tip.append(d);
+      }
+      tip.hidden = false;
+      const px = (best.x / c.W) * r.width, tw = tip.offsetWidth;
+      tip.style.left = Math.max(0, Math.min(r.width - tw, px + (px > r.width / 2 ? -tw - 12 : 12))) + "px";
+    };
+    svg.addEventListener("pointermove", show); svg.addEventListener("pointerdown", show);
+    svg.addEventListener("pointerleave", (ev) => { if (ev.pointerType === "mouse") { tip.hidden = true; xh.classList.remove("on"); } });
+  });
+}
+const legend = () => (st.cmp ? `<div class="legend">${statPeople().map((p) => `<span><i style="background:${SC[p]}"></i>${PEOPLE[p].name}</span>`).join("")}</div>` : "");
+const spark = (vals, color) => {
+  if (vals.length < 2) return `<svg class="spark" viewBox="0 0 80 26"></svg>`;
+  const lo = Math.min(...vals), hi = Math.max(...vals), X = (i) => 3 + (i / (vals.length - 1)) * 74, Y = (v) => 22 - ((v - lo) / (hi - lo || 1)) * 18;
+  return `<svg class="spark" viewBox="0 0 80 26"><path d="${vals.map((v, i) => `${i ? "L" : "M"}${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join("")}" stroke="${color}"/><circle cx="${X(vals.length - 1)}" cy="${Y(vals.at(-1))}" r="3" fill="${color}"/></svg>`;
+};
+const delta = (a, b, u) => {
+  const d = b - a; if (!a || Math.abs(d) < 1e-9) return `<span class="dl">持平</span>`;
+  return `<span class="dl ${d > 0 ? "up" : "dn"}">${d > 0 ? "▲" : "▼"} ${u === "秒" ? fmtTime(Math.abs(d)) : fmtKg(Math.abs(d)) + u}<small>${d > 0 ? "+" : "−"}${Math.round(Math.abs(d) / a * 100)}%</small></span>`;
+};
+function statFilters(extra = "") {
+  return `<div class="sfilters">
+    <div class="seg">${RANGES.map(([k, t]) => `<button data-range="${k}" class="${st.range === k ? "on" : ""}">${t}</button>`).join("")}</div>
+    <button class="seg-tg ${st.cmp ? "on" : ""}" data-cmp>兩人比較</button>${extra}</div>`;
+}
+function bindFilters(re) {
+  document.querySelectorAll("[data-range]").forEach((b) => b.onclick = () => { st.range = b.dataset.range; localStorage.setItem("fitlog.sr", st.range); re(); });
+  const c = $("[data-cmp]"); if (c) c.onclick = () => { st.cmp = !st.cmp; localStorage.setItem("fitlog.sc", st.cmp ? "1" : "0"); re(); };
+}
+
+function viewStats() {
+  setTab("stats");
+  const from = rangeFrom(), ps = statPeople(), t = today();
+  const recs = (p) => Object.values(state.records).filter((r) => r.person === p && r.date >= from && hasData(r));
+  // 週容量
+  const allDates = ps.flatMap((p) => recs(p).map((r) => r.date)).sort();
+  const weeks = []; if (allDates.length) for (let w = weekStart(from || allDates[0]); w <= weekStart(t); w = shift(w, 7)) weeks.push(w);
+  const wser = ps.map((p) => ({ label: PEOPLE[p].name, color: SC[p], vals: weeks.map((w) => recs(p).filter((r) => r.date >= w && r.date <= shift(w, 6)).reduce((a, r) => a + volume(r), 0)) }));
+  const tiles = ps.map((p) => {
+    const rs = recs(p), tw = weekStart(t);
+    const thisW = rs.filter((r) => r.date >= tw).reduce((a, r) => a + volume(r), 0);
+    const lastW = rs.filter((r) => r.date >= shift(tw, -7) && r.date < tw).reduce((a, r) => a + volume(r), 0);
+    const prs = exNamesWithData().reduce((a, n) => a + sessionsOf(p, n, from).filter((s) => s.pr).length, 0);
+    return `<div class="tiles">${st.cmp ? `<p class="tl-who"><i style="background:${SC[p]}"></i>${PEOPLE[p].name}</p>` : ""}
+      <div><span>訓練天數</span><b>${rs.length}<small>天</small></b></div>
+      <div><span>總容量</span><b>${fmtKg(rs.reduce((a, r) => a + volume(r), 0))}<small>kg</small></b></div>
+      <div><span>本週容量</span><b>${fmtKg(thisW)}<small>kg</small></b><em>上週 ${fmtKg(lastW)} kg</em></div>
+      <div><span>破紀錄</span><b>${prs}<small>次</small></b></div></div>`;
+  }).join("");
+  const names = exNamesWithData();
+  const list = names.map((n) => {
+    const rows = ps.map((p) => {
+      const ss = sessionsOf(p, n, from); if (!ss.length) return "";
+      const [k, , u] = METRICS[ss[0].kind][0], a = ss[0][k], b = ss.at(-1)[k], best = Math.max(...ss.map((s) => s[k]));
+      return `<div class="sx-row">${st.cmp ? `<i class="pdot" style="background:${SC[p]}"></i>` : ""}
+        <span class="sx-now"><b>${fmtM(b, u)}</b><small>最佳 ${fmtM(best, u)}・${ss.length} 次</small></span>
+        ${delta(a, b, u)}${spark(ss.map((s) => s[k]), SC[p])}</div>`;
+    }).join("");
+    if (!rows) return "";
+    const kind = exKind(n);
+    return `<a class="sx" href="#/stats/${encodeURIComponent(n)}"><div class="sx-h"><b>${esc(n)}</b><small>${METRICS[kind][0][1]}</small><span class="go">›</span></div>${rows}</a>`;
+  }).join("");
+  $("#app").innerHTML = `<section class="hero"><div><p class="eyebrow">${st.cmp ? "炤朋 vs 映橋" : PEOPLE[state.person].name}</p><h1>統計</h1></div></section>
+  ${statFilters()}
+  ${tiles}
+  <h3 class="sec">每週總容量</h3><div class="card-c">${legend()}${barChart(weeks, wser)}</div>
+  <h3 class="sec">各動作重量變化 <small>第一次 → 最近一次，點進去看細節</small></h3>
+  <div class="sxs">${list || `<p class="muted">這段期間還沒有紀錄</p>`}</div>`;
+  bindFilters(viewStats); bindCharts();
+}
+
+function viewStatEx(name) {
+  setTab("stats");
+  const from = rangeFrom(), ps = statPeople();
+  const data = ps.map((p) => ({ p, ss: sessionsOf(p, name, from) }));
+  const kind = data.find((x) => x.ss.length)?.ss[0].kind || exKind(name);
+  const ms = METRICS[kind], mk = ms.some((m) => m[0] === st.metric[name]) ? st.metric[name] : ms[0][0];
+  const [, mLabel, u] = ms.find((m) => m[0] === mk);
+  const series = data.map(({ p, ss }) => ({ label: PEOPLE[p].name, color: SC[p], pts: ss.map((s) => ({ d: s.date, v: s[mk], pr: mk === ms[0][0] && s.pr })) }));
+  const tiles = data.filter((x) => x.ss.length).map(({ p, ss }) => {
+    const vals = ss.map((s) => s[mk]), best = Math.max(...vals), bs = ss.find((s) => s[mk] === best);
+    return `<div class="tiles">${st.cmp ? `<p class="tl-who"><i style="background:${SC[p]}"></i>${PEOPLE[p].name}</p>` : ""}
+      <div><span>最近一次</span><b>${fmtM(vals.at(-1), u)}</b><em>${fmtDate(ss.at(-1).date)}</em></div>
+      <div><span>最佳</span><b>${fmtM(best, u)}</b><em>${fmtDate(bs.date)}</em></div>
+      <div><span>區間變化</span><b class="dlb">${delta(vals[0], vals.at(-1), u)}</b><em>從 ${fmtM(vals[0], u)}</em></div>
+      <div><span>做過</span><b>${ss.length}<small>次</small></b><em>共 ${ss.reduce((a, s) => a + s.sets.length, 0)} 組</em></div></div>`;
+  }).join("");
+  const rows = data.flatMap(({ p, ss }) => ss.map((s) => ({ p, s }))).sort((a, b) => b.s.date.localeCompare(a.s.date) || a.p.localeCompare(b.p));
+  const setTxt = (s) => (kind === "time" ? fmtTime(s.reps) : kind === "bw" ? `${s.reps}下` : `${fmtKg(+s.kg || 0)}×${s.reps}`);
+  const table = rows.length ? `<table class="stab"><thead><tr><th>日期</th>${st.cmp ? "<th></th>" : ""}<th>每組</th><th class="r">${mLabel}</th></tr></thead><tbody>
+    ${rows.map(({ p, s }) => `<tr><td class="nw">${fmtDate(s.date)}</td>${st.cmp ? `<td><i class="pdot" style="background:${SC[p]}"></i></td>` : ""}
+      <td><span class="sets">${s.sets.map((x) => `<em>${setTxt(x)}</em>`).join("")}</span></td>
+      <td class="r nw"><b>${fmtM(s[mk], u)}</b>${s.pr && mk === ms[0][0] ? `<span class="prb">PR</span>` : ""}</td></tr>`).join("")}
+    </tbody></table>` : "";
+  const note = { top: "每次訓練中最重的一組", e1rm: "用 Epley 公式從每組重量與次數推估的單次最大重量（重量 ×（1＋次數÷30）），取當天最高", vol: "當天這個動作所有組的 重量×次數 加總", maxReps: kind === "time" ? "當天撐最久的一組" : "當天做最多下的一組", totReps: kind === "time" ? "當天所有組的時間加總" : "當天所有組的次數加總" }[mk];
+  $("#app").innerHTML = `<a class="back" href="#/stats">‹ 統計</a>
+  <section class="hero"><div><p class="eyebrow">${st.cmp ? "炤朋 vs 映橋" : PEOPLE[state.person].name}</p><h1 class="h1-ex">${esc(name)}</h1></div></section>
+  ${statFilters()}
+  <div class="seg mseg">${ms.map(([k, t]) => `<button data-m="${k}" class="${k === mk ? "on" : ""}">${t}</button>`).join("")}</div>
+  ${tiles || `<p class="muted">這段期間沒有這個動作的紀錄</p>`}
+  <h3 class="sec">${mLabel}變化 <small>${note}${mk === ms[0][0] ? "；大圓點＝破紀錄" : ""}</small></h3>
+  <div class="card-c">${legend()}${lineChart(series, u)}</div>
+  ${table ? `<h3 class="sec">每次紀錄</h3><div class="card-c tw">${table}</div>` : ""}`;
+  bindFilters(() => viewStatEx(name)); bindCharts();
+  document.querySelectorAll("[data-m]").forEach((b) => b.onclick = () => { st.metric[name] = b.dataset.m; viewStatEx(name); });
+}
+
 // ===== 路由 =====
 function route() {
   const [, page, arg] = (location.hash || "#/").split("/");
@@ -559,6 +805,7 @@ function route() {
   if (page === "log") viewLog(arg);
   else if (page === "coach") viewCoach(arg);
   else if (page === "plan") viewPlan();
+  else if (page === "stats") arg ? viewStatEx(decodeURIComponent(arg)) : viewStats();
   else viewCalendar();
 }
 window.addEventListener("hashchange", route);
