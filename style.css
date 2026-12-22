@@ -341,8 +341,8 @@ body { overscroll-behavior-y: contain; }
 .stab tr:last-child td { border-bottom: 0; }
 .stab .r { text-align: right; } .stab .nw { white-space: nowrap; }
 .stab b { font-family: var(--num); font-size: 15px; }
-.sets { display: flex; flex-wrap: wrap; gap: 4px; }
-.sets em { font-style: normal; font-family: var(--num); font-size: 12.5px; background: var(--bg2); padding: 2px 7px; border-radius: 7px; white-space: nowrap; }
+.setl { display: flex; flex-wrap: wrap; gap: 4px; }
+.setl em { font-style: normal; font-family: var(--num); font-size: 12.5px; background: var(--bg2); padding: 2px 7px; border-radius: 7px; white-space: nowrap; }
 .prb { display: inline-block; margin-left: 6px; font: 700 10px var(--num); background: var(--ink); color: var(--bg); padding: 2px 5px; border-radius: 5px; vertical-align: 2px; }
 .chart .bar { transition: opacity .15s; }
 .chart .bar.hi { stroke: var(--ink); stroke-width: 1.5; }
