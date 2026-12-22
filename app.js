@@ -782,7 +782,7 @@ function viewStatEx(name) {
   const setTxt = (s) => (kind === "time" ? fmtTime(s.reps) : kind === "bw" ? `${s.reps}下` : `${fmtKg(+s.kg || 0)}×${s.reps}`);
   const table = rows.length ? `<table class="stab"><thead><tr><th>日期</th>${st.cmp ? "<th></th>" : ""}<th>每組</th><th class="r">${mLabel}</th></tr></thead><tbody>
     ${rows.map(({ p, s }) => `<tr><td class="nw">${fmtDate(s.date)}</td>${st.cmp ? `<td><i class="pdot" style="background:${SC[p]}"></i></td>` : ""}
-      <td><span class="sets">${s.sets.map((x) => `<em>${setTxt(x)}</em>`).join("")}</span></td>
+      <td><span class="setl">${s.sets.map((x) => `<em>${setTxt(x)}</em>`).join("")}</span></td>
       <td class="r nw"><b>${fmtM(s[mk], u)}</b>${s.pr && mk === ms[0][0] ? `<span class="prb">PR</span>` : ""}</td></tr>`).join("")}
     </tbody></table>` : "";
   const note = { top: "每次訓練中最重的一組", e1rm: "用 Epley 公式從每組重量與次數推估的單次最大重量（重量 ×（1＋次數÷30）），取當天最高", vol: "當天這個動作所有組的 重量×次數 加總", maxReps: kind === "time" ? "當天撐最久的一組" : "當天做最多下的一組", totReps: kind === "time" ? "當天所有組的時間加總" : "當天所有組的次數加總" }[mk];
