@@ -854,6 +854,46 @@ window.addEventListener("touchend", async () => {
   setTimeout(() => { ptrBusy = false; }, 250);
 });
 
+// ===== 教練看／記錄／月曆：左右滑換日期或月份 =====
+const swPage = () => { const pg = (location.hash || "#/").split("/")[1] || ""; return pg === "coach" || pg === "log" ? pg : pg === "" ? "cal" : null; };
+let swX = null, swY = 0, swT = 0, swH = null;
+document.documentElement.style.overflowX = "clip"; // 滑動時不出現橫向捲軸
+const swApp = $("#app");
+window.addEventListener("touchstart", (e) => {
+  swX = swPage() && e.touches.length === 1 && !e.target.closest("input,select") ? e.touches[0].clientX : null;
+  swY = e.touches[0].clientY; swT = Date.now(); swH = null;
+}, { passive: true });
+window.addEventListener("touchmove", (e) => {
+  if (swX == null) return;
+  const dx = e.touches[0].clientX - swX, dy = e.touches[0].clientY - swY;
+  if (swH == null && (Math.abs(dx) > 10 || Math.abs(dy) > 10)) swH = Math.abs(dx) > Math.abs(dy) * 1.3;
+  if (!swH) return;
+  swApp.style.transition = "none";
+  swApp.style.transform = `translateX(${dx * 0.45}px)`; swApp.style.opacity = 1 - Math.min(Math.abs(dx) / 600, 0.35);
+}, { passive: true });
+window.addEventListener("touchend", (e) => {
+  if (swX == null || !swH) { swX = null; return; }
+  const dx = e.changedTouches[0].clientX - swX; swX = null;
+  const go = Math.abs(dx) > 70 || (Math.abs(dx) > 35 && Date.now() - swT < 250);
+  swApp.style.transition = "transform .18s ease, opacity .18s ease";
+  if (!go) { swApp.style.transform = ""; swApp.style.opacity = ""; return; }
+  const dir = dx < 0 ? 1 : -1; // 往左滑＝下一天／下個月
+  swApp.style.transform = `translateX(${-dir * 40}%)`; swApp.style.opacity = "0";
+  setTimeout(() => {
+    swApp.style.transition = "none"; swApp.style.transform = `translateX(${dir * 30}%)`;
+    const pg = swPage();
+    if (pg !== "cal") { document.activeElement?.blur?.(); location.hash = `#/${pg}/${shift(location.hash.split("/")[2] || today(), dir)}`; }
+    else {
+      const [y, m] = (state.month || today().slice(0, 7)).split("-").map(Number), d = new Date(y, m - 1 + dir, 1);
+      state.month = `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; viewCalendar();
+    }
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      swApp.style.transition = "transform .22s ease, opacity .22s ease";
+      swApp.style.transform = ""; swApp.style.opacity = "";
+    }));
+  }, 170);
+});
+
 renderPeople();
 await loadAll();
 route();
