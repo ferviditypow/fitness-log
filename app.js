@@ -91,7 +91,7 @@ function volume(rec) {
   if (!rec) return 0;
   let v = 0;
   for (const e of rec.exercises || []) {
-    if (e.type === "time") continue;
+    if (e.type === "time" || e.type === "bw") continue; // 自重動作不算容量
     for (const s of e.sets) if (num(s.kg) && num(s.reps)) v += s.kg * s.reps;
   }
   return v;
@@ -126,12 +126,15 @@ async function loadAll() {
       const r = await fetch(api("?select=*"), { headers: headers() });
       if (!r.ok) throw new Error(r.status);
       const rows = await r.json();
+      const local = state.records;
       state.records = {};
-      for (const row of rows) state.records[row.id] = row;
+      for (const row of rows) if (!deleted.has(row.id)) state.records[row.id] = row;
+      // 手機裡還沒上傳的保留下來（不被雲端蓋掉），接著補傳
+      for (const id of dirty) if (local[id]) state.records[id] = local[id];
       saveLocal();
-      setSync("已同步", "ok");
+      if (dirty.size || deleted.size) syncDirty(); else setSync("已同步", "ok");
     } catch (e) {
-      setSync("離線，使用本機資料", "warn");
+      setSync("離線中，先用手機資料", "warn"); scheduleRetry();
     }
   }
   // 本機模式才自動放入第一筆紀錄（雲端資料庫已預先寫入）
@@ -144,13 +147,27 @@ async function loadAll() {
 
 const timers = {};
 const pending = new Set();
+// 還沒成功上傳的紀錄／刪除，存在手機裡，有網路就自動重傳，不會被雲端資料蓋掉
+const DIRTY_KEY = "fitlog.dirty.v1", DEL_KEY = "fitlog.deleted.v1";
+const loadSet = (k) => { try { return new Set(JSON.parse(localStorage.getItem(k)) || []); } catch { return new Set(); } };
+const dirty = loadSet(DIRTY_KEY), deleted = loadSet(DEL_KEY);
+const saveSets = () => { localStorage.setItem(DIRTY_KEY, JSON.stringify([...dirty])); localStorage.setItem(DEL_KEY, JSON.stringify([...deleted])); };
+let retryTimer = null;
+function scheduleRetry() { if (!retryTimer && (dirty.size || deleted.size)) retryTimer = setTimeout(() => { retryTimer = null; syncDirty(); }, 20000); }
+async function syncDirty() {
+  if (!CLOUD) return;
+  for (const id of [...deleted]) await pushDelete(id);
+  for (const id of [...dirty]) { if (pending.has(id)) continue; const r = state.records[id]; if (r) await persist(r); else { dirty.delete(id); saveSets(); } }
+  scheduleRetry();
+}
+window.addEventListener("online", () => syncDirty());
 function queueSave(rec) {
   rec.updated_at = new Date().toISOString();
   state.records[rec.id] = rec;
   saveLocal();
   setSync("儲存中…");
   clearTimeout(timers[rec.id]);
-  pending.add(rec.id);
+  pending.add(rec.id); dirty.add(rec.id); deleted.delete(rec.id); saveSets();
   timers[rec.id] = setTimeout(() => persist(rec), 600);
 }
 async function persist(rec) {
@@ -164,16 +181,22 @@ async function persist(rec) {
       body: JSON.stringify({ id: rec.id, person: rec.person, date: rec.date, day: rec.day, exercises: rec.exercises, updated_at: rec.updated_at || new Date().toISOString() }),
     });
     if (!r.ok) throw new Error(r.status);
-    setSync("已同步", "ok");
-  } catch { setSync("同步失敗，稍後再試", "warn"); }
+    if (state.records[rec.id]?.updated_at === rec.updated_at) { dirty.delete(rec.id); saveSets(); }
+    setSync(dirty.size ? `還有 ${dirty.size} 筆待上傳` : "已同步", dirty.size ? "" : "ok");
+  } catch { setSync("沒網路，已存手機，稍後自動上傳", "warn"); scheduleRetry(); }
+}
+async function pushDelete(id) {
+  try {
+    const r = await fetch(api(`?id=eq.${encodeURIComponent(id)}`), { method: "DELETE", headers: headers() });
+    if (!r.ok) throw new Error(r.status);
+    deleted.delete(id); saveSets(); return true;
+  } catch { scheduleRetry(); return false; }
 }
 async function removeRec(id) {
   delete state.records[id];
-  saveLocal();
-  if (CLOUD) {
-    try { await fetch(api(`?id=eq.${encodeURIComponent(id)}`), { method: "DELETE", headers: headers() }); setSync("已同步", "ok"); }
-    catch { setSync("同步失敗", "warn"); }
-  }
+  clearTimeout(timers[id]); pending.delete(id); dirty.delete(id);
+  deleted.add(id); saveSets(); saveLocal();
+  if (CLOUD) setSync((await pushDelete(id)) ? "已同步" : "沒網路，有網路會自動刪除", deleted.has(id) ? "warn" : "ok");
 }
 
 let syncTimer;
@@ -182,7 +205,7 @@ function setSync(text, cls = "") {
   el.textContent = (CLOUD ? "☁︎ " : "") + text;
   el.className = "sync show " + cls;
   clearTimeout(syncTimer);
-  if (cls === "ok") syncTimer = setTimeout(() => (el.className = "sync " + cls), 1600);
+  if (cls === "ok" || cls === "warn") syncTimer = setTimeout(() => (el.className = "sync " + cls), cls === "ok" ? 1600 : 3500);
 }
 
 const recOf = (person, date) => state.records[`${person}_${date}`];
@@ -296,7 +319,7 @@ function recentList() {
 }
 
 // ===== 記錄頁 =====
-function viewLog(date) {
+function viewLog(date, changeDay = false) {
   setTab("log");
   date = date || today();
   const person = state.person;
@@ -315,9 +338,9 @@ function viewLog(date) {
     </div>
   </section>`;
 
-  if (!rec) {
+  if (!rec || changeDay) {
     $("#app").innerHTML = head + `
-    <h3 class="sec">今天練哪一天的課表？</h3>
+    <h3 class="sec">${rec ? `要換成哪一天的課表？<small>已經記錄的動作會保留</small>` : "今天練哪一天的課表？"}</h3>
     <div class="pick">
       ${Object.entries(PROGRAM).map(([d, p]) => `
       <button class="pick-card d${d}" data-day="${d}">
@@ -325,19 +348,27 @@ function viewLog(date) {
         <span class="pk-t">${p.title}</span>
         <span class="pk-l">${p.items.map((i) => i.name).join("・")}</span>
       </button>`).join("")}
-    </div>`;
+    </div>${rec ? `<p class="center"><button class="ghost" id="cancelChg">取消，不換</button></p>` : ""}`;
     bindDate();
     $("#app").querySelectorAll("[data-day]").forEach((b) => b.onclick = () => {
       const r = newRecord(person, date, +b.dataset.day);
+      if (rec) {
+        // 換課表：新課表的動作若原本已有紀錄就沿用，原本有紀錄但新課表沒有的動作接在後面
+        const used = (e) => e.sets.some((x) => num(x.reps) != null || x.done);
+        const keep = rec.exercises.filter(used);
+        r.exercises = r.exercises.map((e) => keep.find((k) => k.name === e.name) || e);
+        r.exercises.push(...keep.filter((k) => !r.exercises.includes(k)));
+      }
       queueSave(r); viewLog(date);
     });
+    if (rec) $("#cancelChg").onclick = () => viewLog(date);
     return;
   }
 
   const fixed = rec.exercises.map(normEx).some(Boolean);
   $("#app").innerHTML = head + `
   <div class="day-bar d${rec.day}">
-    <span><b>DAY ${rec.day}</b>${PROGRAM[rec.day]?.title || ""}</span>
+    <span class="day-act"><span><b>DAY ${rec.day}</b>${PROGRAM[rec.day]?.title || ""}</span><button class="chg" id="chgDay">換課表</button></span>
     <span class="tv">總容量 <b id="tv">${fmtKg(volume(rec))}</b> kg</span>
   </div>
   <div id="exs">${rec.exercises.map((e, i) => exCard(rec, e, i)).join("")}</div>
@@ -355,6 +386,7 @@ function viewLog(date) {
   bindDate();
   bindLog(rec);
   if (fixed) queueSave(rec);
+  $("#chgDay").onclick = () => viewLog(date, true);
 }
 
 function exCard(rec, e, i) {
@@ -377,7 +409,7 @@ function exCard(rec, e, i) {
       <div class="row hd"><span>組</span><span>上次</span><span>${e.type === "time" ? "分" : "公斤"}</span><span>${e.type === "time" ? "秒" : unit}</span><span>✓</span></div>
       ${e.sets.map((s, j) => {
         const ls = last?.ex.sets[j];
-        const prev = ls && num(ls.reps) ? (e.type === "time" ? fmtTime(ls.reps) : `${fmtKg(+ls.kg || 0)}kg×${ls.reps}下`) : "—";
+        const prev = ls && num(ls.reps) ? (e.type === "time" ? fmtTime(ls.reps) : `${fmtKg(+ls.kg || 0)}kg×${ls.reps}`) : "—";
         return `<div class="row ${s.done ? "done" : ""}" data-j="${j}">
           <span class="sn">${j + 1}</span>
           <span class="prev" data-fill="${j}" title="${last ? "上次 " + last.date : ""}">${prev}</span>
@@ -527,10 +559,13 @@ function viewCoach(date) {
       <div class="cc-sum"><span class="tag d${r.day}">DAY ${r.day}</span><span>${fmtKg(volume(r))} kg</span></div>
       ${r.exercises.map((e) => {
         const sets = e.sets.filter((s) => num(s.reps) != null);
-        const v = e.type === "time" ? 0 : sets.reduce((a, s) => a + (+s.kg || 0) * s.reps, 0);
+        const v = e.type === "time" || e.type === "bw" ? 0 : sets.reduce((a, s) => a + (+s.kg || 0) * s.reps, 0);
+        // 連續相同重量／次數的組合併顯示
+        const groups = [];
+        for (const s of sets) { const g = groups.at(-1); if (g && +g.s.kg === +s.kg && +g.s.reps === +s.reps) g.n++; else groups.push({ s, n: 1 }); }
         return `<div class="cx">
           <div class="cx-h"><b>${esc(e.name)}${/啞鈴/.test(e.name) ? `<small>（單手）</small>` : ""}</b>${v ? `<small>${fmtKg(v)}kg</small>` : ""}</div>
-          <div class="chips">${sets.length ? sets.map((s) => `<span class="chip">${e.type === "time" ? fmtTime(s.reps) : `${fmtKg(+s.kg || 0)}<i>kg ×</i>${s.reps}<i>下</i>`}</span>`).join("") : `<span class="muted sm">未做</span>`}</div>
+          <div class="chips">${sets.length ? groups.map(({ s, n }) => `<span class="chip">${e.type === "time" ? fmtTime(s.reps) : `${fmtKg(+s.kg || 0)}<i>kg ×</i>${s.reps}<i>下</i>`}${n > 1 ? `<i>×</i>${n}<i>組</i>` : ""}</span>`).join("") : `<span class="muted sm">未做</span>`}</div>
         </div>`;
       }).join("")}
     </div>`;
@@ -758,8 +793,14 @@ function viewStats() {
   ${tiles}
   <h3 class="sec">每週總容量</h3><div class="card-c">${legend()}${barChart(weeks, wser)}</div>
   <h3 class="sec">各動作重量變化 <small>第一次 → 最近一次，點進去看細節</small></h3>
-  <div class="sxs">${list || `<p class="muted">這段期間還沒有紀錄</p>`}</div>`;
+  <div class="sxs">${list || `<p class="muted">這段期間還沒有紀錄</p>`}</div>
+  <div class="backup"><p><b>資料備份</b>每 3 天自動備份一次到 GitHub，也可以隨時下載一份存起來</p><button class="btn" id="dlBackup">下載備份</button></div>`;
   bindFilters(viewStats); bindCharts();
+  $("#dlBackup").onclick = () => {
+    const blob = new Blob([JSON.stringify(Object.values(state.records).sort((a, b) => a.id.localeCompare(b.id)), null, 1)], { type: "application/json" });
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `lift-backup-${today()}.json`; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
 }
 
 function viewStatEx(name) {
