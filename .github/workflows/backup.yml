@@ -1,0 +1,29 @@
+# 每 3 天把 Supabase 的訓練紀錄備份成 JSON 存進 repo（也順便讓免費資料庫保持活躍、不被暫停）
+name: 備份訓練紀錄
+on:
+  schedule:
+    - cron: "17 19 */3 * *"   # 台北時間約凌晨 3 點
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 下載資料
+        run: |
+          URL=$(grep -o 'https://[a-z0-9]*\.supabase\.co' config.js | head -1)
+          KEY=$(grep -o 'sb_publishable_[A-Za-z0-9_-]*' config.js | head -1)
+          mkdir -p backups
+          curl -sf "$URL/rest/v1/workouts?select=*&order=id" -H "apikey: $KEY" -o backups/latest.json
+          python3 -c "import json;d=json.load(open('backups/latest.json'));print(len(d),'筆')"
+          cp backups/latest.json "backups/$(TZ=Asia/Taipei date +%F).json"
+          ls -t backups/20*.json | tail -n +41 | xargs -r rm   # 保留最近 40 份
+      - name: 存進 repo
+        run: |
+          git config user.name "backup-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add backups
+          git diff --cached --quiet || git commit -m "備份訓練紀錄 $(TZ=Asia/Taipei date +%F)"
+          git push
