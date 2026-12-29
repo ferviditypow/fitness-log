@@ -423,6 +423,7 @@ function exCard(rec, e, i) {
         </div>`;
       }).join("")}
     </div>
+    ${e.type === "time" ? `<button class="timer-go" data-timer>⏱ 開始計時${e.sets.some((s) => !s.done) ? `（第 ${e.sets.findIndex((s) => !s.done) + 1} 組）` : ""}</button>` : ""}
     <div class="ex-foot">
       <button class="ghost sm" data-add>＋ 加一組</button>
       ${e.sets.length > 1 ? `<button class="ghost sm" data-rm>－ 刪最後一組</button>` : ""}
@@ -476,6 +477,7 @@ function bindLog(rec) {
       if (last) { e.sets[j].kg = last.kg; e.sets[j].reps = last.reps; rerenderEx(rec, i); update(); }
       return;
     }
+    if (ev.target.closest("[data-timer]")) { openTimer(rec, i); return; }
     if (ev.target.closest("[data-add]")) {
       const ls = e.sets[e.sets.length - 1] || {};
       e.sets.push({ kg: ls.kg ?? "", reps: "", done: false });
@@ -839,6 +841,108 @@ function viewStatEx(name) {
   document.querySelectorAll("[data-m]").forEach((b) => b.onclick = () => { st.metric[name] = b.dataset.m; viewStatEx(name); });
 }
 
+// ===== 棒式計時器 =====
+const TM = { el: null, rec: null, i: 0, j: 0, st: "idle", acc: 0, t0: 0, prepEnd: 0, hit: false, raf: 0, ac: null, lock: null, tos: [] };
+const tmrOpen = () => !!TM.el && !TM.el.hidden;
+const fmtClock = (ms) => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 60)}:${pad(s % 60)}`; };
+function beep(freq = 880, dur = 0.15, vol = 0.25) {
+  try {
+    TM.ac = TM.ac || new (window.AudioContext || window.webkitAudioContext)();
+    const o = TM.ac.createOscillator(), g = TM.ac.createGain(), t = TM.ac.currentTime;
+    o.frequency.value = freq; o.connect(g); g.connect(TM.ac.destination);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.start(t); o.stop(t + dur + 0.02);
+  } catch {}
+}
+const buzz = (p) => { try { navigator.vibrate?.(p); } catch {} };
+async function keepAwake(on) {
+  try {
+    if (on && !TM.lock && navigator.wakeLock) { TM.lock = await navigator.wakeLock.request("screen"); TM.lock.addEventListener("release", () => (TM.lock = null)); }
+    if (!on && TM.lock) { await TM.lock.release(); TM.lock = null; }
+  } catch {}
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && tmrOpen()) keepAwake(true); });
+const tmrGoal = () => { const e = TM.rec.exercises[TM.i]; return (num(findItem(TM.rec.day, e.name)?.reps) || 60) * 1000; };
+const tmrElapsed = () => TM.acc + (TM.st === "run" ? performance.now() - TM.t0 : 0);
+function tmrBuild() {
+  const el = document.createElement("div");
+  el.className = "tmr"; el.hidden = true;
+  el.innerHTML = `<div class="tmr-top"><div><b class="tmr-name"></b><span class="tmr-set"></span></div><button class="tmr-x" aria-label="關閉">✕</button></div>
+  <div class="tmr-dial"><svg viewBox="0 0 220 220"><circle class="tmr-trk" cx="110" cy="110" r="96"/><circle class="tmr-arc" cx="110" cy="110" r="96"/></svg>
+    <div class="tmr-mid"><small class="tmr-lbl"></small><b class="tmr-time">0:00</b><small class="tmr-goal"></small></div></div>
+  <div class="tmr-btns"><button class="tmr-main"></button><button class="tmr-done">完成這組</button></div>
+  <p class="tmr-tip">時間到會震動並嗶一聲，超過會繼續計時。計時中螢幕不會自動關。</p>`;
+  document.body.append(el);
+  el.querySelector(".tmr-x").onclick = tmrClose;
+  el.querySelector(".tmr-main").onclick = tmrMain;
+  el.querySelector(".tmr-done").onclick = tmrSave;
+  TM.el = el;
+}
+function openTimer(rec, i) {
+  if (!TM.el) tmrBuild();
+  const e = rec.exercises[i];
+  TM.rec = rec; TM.i = i;
+  TM.j = Math.max(0, e.sets.findIndex((s) => !s.done)); if (e.sets.every((s) => s.done)) TM.j = e.sets.length - 1;
+  tmrReset(); TM.el.hidden = false; document.body.classList.add("tmr-on"); keepAwake(true);
+}
+function tmrReset() { TM.st = "idle"; TM.acc = 0; TM.hit = false; TM.tos.forEach(clearTimeout); TM.tos = []; tmrDraw(); }
+function tmrClose() {
+  if ((TM.st === "run" || TM.st === "pause") && tmrElapsed() > 3000 && !confirm("這組還沒記錄，確定關閉？")) return;
+  cancelAnimationFrame(TM.raf); TM.tos.forEach(clearTimeout); TM.st = "idle";
+  TM.el.hidden = true; document.body.classList.remove("tmr-on"); keepAwake(false);
+}
+function tmrMain() {
+  if (TM.st === "idle" || TM.st === "saved") {
+    if (TM.st === "saved") { TM.j++; tmrReset(); }
+    // 3 秒準備
+    TM.st = "prep"; TM.prepEnd = performance.now() + 3000; beep(660, 0.12);
+    TM.tos = [1000, 2000].map((d) => setTimeout(() => beep(660, 0.12), d));
+    TM.tos.push(setTimeout(() => { if (TM.st !== "prep") return; TM.st = "run"; TM.t0 = performance.now(); beep(1175, 0.3); buzz(150); tmrArm(); }, 3000));
+  } else if (TM.st === "prep") { tmrReset(); }
+  else if (TM.st === "run") { TM.acc = tmrElapsed(); TM.st = "pause"; TM.tos.forEach(clearTimeout); }
+  else if (TM.st === "pause") { TM.st = "run"; TM.t0 = performance.now(); tmrArm(); }
+  tmrLoop();
+}
+function tmrArm() { // 預約「時間到」提醒（背景也盡量準時）
+  const left = tmrGoal() - tmrElapsed();
+  if (!TM.hit && left > 0) TM.tos.push(setTimeout(tmrHit, left));
+  else if (!TM.hit) tmrHit();
+}
+function tmrHit() { if (TM.hit || TM.st !== "run") return; TM.hit = true; buzz([300, 120, 300]); beep(1320, 0.25); setTimeout(() => beep(1320, 0.4), 320); }
+function tmrSave() {
+  const secs = Math.floor(tmrElapsed() / 1000); if (secs < 1) return;
+  TM.rec = state.records[TM.rec.id] || TM.rec; // 用畫面上正在用的那份紀錄
+  const e = TM.rec.exercises[TM.i], s = e.sets[TM.j];
+  s.reps = secs; s.done = true;
+  TM.acc = tmrElapsed(); TM.st = "saved"; TM.tos.forEach(clearTimeout);
+  queueSave(TM.rec);
+  const card = $(`#exs .ex[data-i="${TM.i}"]`); if (card) rerenderEx(TM.rec, TM.i);
+  const tv = $("#tv"); if (tv) tv.textContent = fmtKg(volume(TM.rec));
+  buzz(80); tmrDraw();
+}
+function tmrLoop() { cancelAnimationFrame(TM.raf); tmrDraw(); if (TM.st === "prep" || TM.st === "run") TM.raf = requestAnimationFrame(tmrLoop); }
+function tmrDraw() {
+  const el = TM.el, e = TM.rec.exercises[TM.i], n = e.sets.length, goal = tmrGoal(), ms = tmrElapsed();
+  const q = (s) => el.querySelector(s);
+  q(".tmr-name").textContent = e.name;
+  q(".tmr-set").textContent = `第 ${TM.j + 1} / ${n} 組`;
+  q(".tmr-goal").textContent = `目標 ${fmtClock(goal)}`;
+  const arc = q(".tmr-arc"), C = 2 * Math.PI * 96;
+  let lbl = "", time = fmtClock(ms), p = Math.min(ms / goal, 1), main = "開始", cls = TM.st;
+  if (TM.st === "idle") lbl = "準備好就按開始";
+  if (TM.st === "prep") { const left = Math.ceil((TM.prepEnd - performance.now()) / 1000); lbl = "預備"; time = String(Math.max(1, left)); p = 0; main = "取消"; }
+  if (TM.st === "run") { lbl = ms >= goal ? "達標！還可以繼續撐" : "計時中"; main = "暫停"; }
+  if (TM.st === "pause") { lbl = "暫停中"; main = "繼續"; }
+  if (TM.st === "saved") { lbl = "已記錄"; main = TM.j + 1 < n ? `下一組（第 ${TM.j + 2} 組）` : ""; }
+  if (ms >= goal && TM.st !== "prep") cls += " hit";
+  el.className = "tmr " + cls;
+  arc.style.strokeDasharray = C; arc.style.strokeDashoffset = C * (1 - p);
+  q(".tmr-lbl").textContent = lbl; q(".tmr-time").textContent = time;
+  const mb = q(".tmr-main"); mb.textContent = main || "全部完成"; mb.hidden = false;
+  if (TM.st === "saved" && !main) mb.onclick = tmrClose; else mb.onclick = tmrMain;
+  const db = q(".tmr-done"); db.hidden = !(TM.st === "run" || TM.st === "pause");
+}
+
 // ===== 路由 =====
 function route() {
   const [, page, arg] = (location.hash || "#/").split("/");
@@ -851,7 +955,7 @@ function route() {
 }
 window.addEventListener("hashchange", route);
 document.addEventListener("visibilitychange", async () => {
-  if (document.visibilityState === "visible" && CLOUD && !pending.size && !document.activeElement?.matches("input")) { await loadAll(); route(); }
+  if (document.visibilityState === "visible" && CLOUD && !pending.size && !tmrOpen() && !document.activeElement?.matches("input")) { await loadAll(); route(); }
 });
 
 // ===== 下拉重新整理 =====
@@ -867,7 +971,7 @@ const ARC = 56.55, PULL = 110;
 let ptrY = null, ptrD = 0, ptrBusy = false;
 const ptrSet = (h, cls, text) => { ptr.style.height = h + "px"; ptr.className = "ptr " + cls; ptrTx.textContent = text; };
 window.addEventListener("touchstart", (e) => {
-  ptrY = window.scrollY <= 0 && !ptrBusy ? e.touches[0].clientY : null; ptrD = 0;
+  ptrY = window.scrollY <= 0 && !ptrBusy && !tmrOpen() ? e.touches[0].clientY : null; ptrD = 0;
 }, { passive: true });
 window.addEventListener("touchmove", (e) => {
   if (ptrY == null) return;
@@ -901,7 +1005,7 @@ let swX = null, swY = 0, swT = 0, swH = null;
 document.documentElement.style.overflowX = "clip"; // 滑動時不出現橫向捲軸
 const swApp = $("#app");
 window.addEventListener("touchstart", (e) => {
-  swX = swPage() && e.touches.length === 1 && !e.target.closest("input,select") ? e.touches[0].clientX : null;
+  swX = swPage() && e.touches.length === 1 && !e.target.closest("input,select,.tmr") ? e.touches[0].clientX : null;
   swY = e.touches[0].clientY; swT = Date.now(); swH = null;
 }, { passive: true });
 window.addEventListener("touchmove", (e) => {
