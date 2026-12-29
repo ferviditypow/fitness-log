@@ -360,3 +360,34 @@ body { overscroll-behavior-y: contain; }
 .backup p { margin: 0; font-size: 13px; color: var(--ink2); }
 .backup b { color: var(--ink); font-size: 15px; display: block; }
 .sync { white-space: nowrap; }
+
+/* 棒式計時器 */
+.timer-go { width: 100%; margin-top: 10px; height: 48px; border-radius: 14px; background: var(--d3); color: #fff; font-size: 16px; font-weight: 800; letter-spacing: .02em; box-shadow: 0 6px 16px -8px rgba(47,154,104,.7); }
+.timer-go:active { transform: scale(.98); }
+body.tmr-on { overflow: hidden; }
+.tmr { position: fixed; inset: 0; z-index: 50; background: #1D2230; color: #F4EFE6; display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+  padding: max(18px, env(safe-area-inset-top)) 20px max(22px, env(safe-area-inset-bottom)); overscroll-behavior: contain; touch-action: manipulation; transition: background .4s; }
+.tmr[hidden] { display: none; }
+.tmr.hit { background: #17402F; }
+.tmr-top { width: 100%; max-width: 480px; display: flex; justify-content: space-between; align-items: center; }
+.tmr-top b { font-size: 20px; display: block; }
+.tmr-set { font-family: var(--num); font-size: 14px; opacity: .7; }
+.tmr-x { width: 44px; height: 44px; border-radius: 50%; background: rgba(255,255,255,.1); color: inherit; font-size: 18px; }
+.tmr-dial { position: relative; width: min(78vw, 46vh, 340px); aspect-ratio: 1; }
+.tmr-dial svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.tmr-trk { fill: none; stroke: rgba(255,255,255,.12); stroke-width: 12; }
+.tmr-arc { fill: none; stroke: #EC7335; stroke-width: 12; stroke-linecap: round; transition: stroke .3s; }
+.tmr.hit .tmr-arc { stroke: #5DD39E; }
+.tmr-mid { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; text-align: center; }
+.tmr-time { font-family: var(--num); font-size: min(19vw, 84px); line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.tmr.prep .tmr-time { font-size: min(26vw, 120px); color: #EC7335; }
+.tmr-lbl { font-size: 15px; font-weight: 700; opacity: .85; }
+.tmr-goal { font-family: var(--num); font-size: 14px; opacity: .6; }
+.tmr-btns { width: 100%; max-width: 480px; display: grid; gap: 10px; }
+.tmr-btns button { height: 64px; border-radius: 18px; font-size: 20px; font-weight: 800; }
+.tmr-btns button[hidden] { display: none; }
+.tmr-main { background: #F4EFE6; color: #1D2230; }
+.tmr.run .tmr-main { background: rgba(255,255,255,.14); color: #F4EFE6; }
+.tmr-done { background: #2F9A68; color: #fff; }
+.tmr.saved .tmr-main { background: #2F9A68; color: #fff; }
+.tmr-tip { margin: 0; font-size: 12px; opacity: .55; text-align: center; max-width: 420px; }
