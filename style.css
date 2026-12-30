@@ -391,3 +391,8 @@ body.tmr-on { overflow: hidden; }
 .tmr-done { background: #2F9A68; color: #fff; }
 .tmr.saved .tmr-main { background: #2F9A68; color: #fff; }
 .tmr-tip { margin: 0; font-size: 12px; opacity: .55; text-align: center; max-width: 420px; }
+.tmr-mode { background: rgba(255,255,255,.1); }
+.tmr-mode button { color: rgba(244,239,230,.7); padding: 9px 18px; font-size: 15px; }
+.tmr-mode button.on { background: #F4EFE6; color: #1D2230; }
+.tmr-mode button:disabled:not(.on) { opacity: .35; }
+.tmr.sw .tmr-arc { stroke: #6AA9F0; transition: none; }
