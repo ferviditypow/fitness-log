@@ -842,7 +842,7 @@ function viewStatEx(name) {
 }
 
 // ===== 棒式計時器 =====
-const TM = { el: null, rec: null, i: 0, j: 0, st: "idle", acc: 0, t0: 0, prepEnd: 0, hit: false, raf: 0, ac: null, lock: null, tos: [] };
+const TM = { mode: localStorage.getItem("fitlog.tmode") === "sw" ? "sw" : "goal", el: null, rec: null, i: 0, j: 0, st: "idle", acc: 0, t0: 0, prepEnd: 0, hit: false, raf: 0, ac: null, lock: null, tos: [] };
 const tmrOpen = () => !!TM.el && !TM.el.hidden;
 const fmtClock = (ms) => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 60)}:${pad(s % 60)}`; };
 function beep(freq = 880, dur = 0.15, vol = 0.25) {
@@ -868,14 +868,21 @@ function tmrBuild() {
   const el = document.createElement("div");
   el.className = "tmr"; el.hidden = true;
   el.innerHTML = `<div class="tmr-top"><div><b class="tmr-name"></b><span class="tmr-set"></span></div><button class="tmr-x" aria-label="關閉">✕</button></div>
+  <div class="tmr-mode seg"><button data-mode="goal">倒數目標</button><button data-mode="sw">碼表</button></div>
   <div class="tmr-dial"><svg viewBox="0 0 220 220"><circle class="tmr-trk" cx="110" cy="110" r="96"/><circle class="tmr-arc" cx="110" cy="110" r="96"/></svg>
     <div class="tmr-mid"><small class="tmr-lbl"></small><b class="tmr-time">0:00</b><small class="tmr-goal"></small></div></div>
   <div class="tmr-btns"><button class="tmr-main"></button><button class="tmr-done">完成這組</button></div>
-  <p class="tmr-tip">時間到會震動並嗶一聲，超過會繼續計時。計時中螢幕不會自動關。</p>`;
+  <p class="tmr-tip"></p>`;
   document.body.append(el);
   el.querySelector(".tmr-x").onclick = tmrClose;
   el.querySelector(".tmr-main").onclick = tmrMain;
   el.querySelector(".tmr-done").onclick = tmrSave;
+  el.querySelectorAll("[data-mode]").forEach((b) => b.onclick = () => {
+    if (TM.st !== "idle" && TM.st !== "saved") return;
+    TM.mode = b.dataset.mode; localStorage.setItem("fitlog.tmode", TM.mode);
+    if (TM.st === "saved") TM.j = Math.min(TM.j + 1, TM.rec.exercises[TM.i].sets.length - 1);
+    tmrReset();
+  });
   TM.el = el;
 }
 function openTimer(rec, i) {
@@ -894,6 +901,7 @@ function tmrClose() {
 function tmrMain() {
   if (TM.st === "idle" || TM.st === "saved") {
     if (TM.st === "saved") { TM.j++; tmrReset(); }
+    if (TM.mode === "sw") { TM.st = "run"; TM.t0 = performance.now(); beep(1175, 0.15); buzz(60); tmrLoop(); return; } // 碼表：按了就開始
     // 3 秒準備
     TM.st = "prep"; TM.prepEnd = performance.now() + 3000; beep(660, 0.12);
     TM.tos = [1000, 2000].map((d) => setTimeout(() => beep(660, 0.12), d));
@@ -904,6 +912,7 @@ function tmrMain() {
   tmrLoop();
 }
 function tmrArm() { // 預約「時間到」提醒（背景也盡量準時）
+  if (TM.mode === "sw") return;
   const left = tmrGoal() - tmrElapsed();
   if (!TM.hit && left > 0) TM.tos.push(setTimeout(tmrHit, left));
   else if (!TM.hit) tmrHit();
@@ -929,17 +938,22 @@ function tmrDraw() {
   q(".tmr-goal").textContent = `目標 ${fmtClock(goal)}`;
   const arc = q(".tmr-arc"), C = 2 * Math.PI * 96;
   let lbl = "", time = fmtClock(ms), p = Math.min(ms / goal, 1), main = "開始", cls = TM.st;
-  if (TM.st === "idle") lbl = "準備好就按開始";
+  const sw = TM.mode === "sw";
+  if (sw) { p = (ms % 60000) / 60000; q(".tmr-goal").textContent = "碼表・自己按停"; }
+  el.querySelectorAll("[data-mode]").forEach((b) => { b.classList.toggle("on", b.dataset.mode === TM.mode); b.disabled = !(TM.st === "idle" || TM.st === "saved"); });
+  if (TM.st === "idle") lbl = sw ? "按開始馬上計時" : "準備好就按開始";
   if (TM.st === "prep") { const left = Math.ceil((TM.prepEnd - performance.now()) / 1000); lbl = "預備"; time = String(Math.max(1, left)); p = 0; main = "取消"; }
-  if (TM.st === "run") { lbl = ms >= goal ? "達標！還可以繼續撐" : "計時中"; main = "暫停"; }
+  if (TM.st === "run") { lbl = !sw && ms >= goal ? "達標！還可以繼續撐" : "計時中"; main = "暫停"; }
   if (TM.st === "pause") { lbl = "暫停中"; main = "繼續"; }
   if (TM.st === "saved") { lbl = "已記錄"; main = TM.j + 1 < n ? `下一組（第 ${TM.j + 2} 組）` : ""; }
-  if (ms >= goal && TM.st !== "prep") cls += " hit";
+  if (!sw && ms >= goal && TM.st !== "prep") cls += " hit";
+  if (sw) cls += " sw";
   el.className = "tmr " + cls;
   arc.style.strokeDasharray = C; arc.style.strokeDashoffset = C * (1 - p);
   q(".tmr-lbl").textContent = lbl; q(".tmr-time").textContent = time;
   const mb = q(".tmr-main"); mb.textContent = main || "全部完成"; mb.hidden = false;
   if (TM.st === "saved" && !main) mb.onclick = tmrClose; else mb.onclick = tmrMain;
+  q(".tmr-tip").textContent = sw ? "碼表模式：按開始就計時，撐完按「完成這組」。計時中螢幕不會自動關。" : "倒數目標：3 秒預備，時間到會震動並嗶一聲，超過會繼續計時。計時中螢幕不會自動關。";
   const db = q(".tmr-done"); db.hidden = !(TM.st === "run" || TM.st === "pause");
 }
 
